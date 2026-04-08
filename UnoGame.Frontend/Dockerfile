@@ -16,7 +16,6 @@ RUN rm /etc/nginx/conf.d/default.conf
 RUN cat > /etc/nginx/conf.d/default.conf << 'EOF'
 server {
     listen 80;
-    server_name localhost;
     root /usr/share/nginx/html;
     index index.html;
 
