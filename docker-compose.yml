@@ -1,0 +1,27 @@
+services:
+  backend:
+    build:
+      context: ./UnoGame.Backend
+      dockerfile: Dockerfile
+    container_name: uno-backend
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:80
+    networks:
+      - uno-network
+
+  frontend:
+    build:
+      context: ./UnoGame.Frontend
+      dockerfile: Dockerfile
+    container_name: uno-frontend
+    ports:
+      - "80:80"
+    networks:
+      - uno-network
+    depends_on:
+      - backend
+
+networks:
+  uno-network:
+    driver: bridge
