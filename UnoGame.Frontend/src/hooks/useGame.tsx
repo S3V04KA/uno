@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { GameService } from '../services/gameService';
 import type { GameState } from '../types/game';
@@ -7,6 +7,9 @@ interface GameContextType {
   gameState: GameState | null;
   gameService: GameService;
   setGameState: React.Dispatch<React.SetStateAction<GameState | null>>;
+  availableRooms: string[];
+  refreshAvailableRooms: () => Promise<void>;
+  isConnected: boolean;
   joinRoom: (roomName: string, playerName: string) => Promise<void>;
   startGame: () => Promise<void>;
   playCard: (cardId: number, chosenColor?: string) => Promise<void>;
@@ -31,6 +34,8 @@ interface GameProviderProps {
 
 export const GameProvider: React.FC<GameProviderProps> = ({ children }) => {
   const [gameState, setGameState] = useState<GameState | null>(null);
+  const [availableRooms, setAvailableRooms] = useState<string[]>([]);
+  const [isConnected, setIsConnected] = useState(false);
   const [gameService] = useState(() => new GameService());
 
   useEffect(() => {
@@ -40,6 +45,7 @@ export const GameProvider: React.FC<GameProviderProps> = ({ children }) => {
     };
 
     gameService.onStateUpdate(handleStateUpdate);
+    gameService.onConnected(() => setIsConnected(true));
 
     gameService.start().then(() => console.log('Game service started')).catch(console.error);
 
@@ -59,6 +65,7 @@ export const GameProvider: React.FC<GameProviderProps> = ({ children }) => {
       await gameService.joinRoom(roomName, playerName);
     } catch (error) {
       console.error('Join room error:', error);
+      throw error;
     }
   };
 
@@ -82,10 +89,22 @@ export const GameProvider: React.FC<GameProviderProps> = ({ children }) => {
     await gameService.playerReady();
   };
 
+  const refreshAvailableRooms = useCallback(async () => {
+    try {
+      const rooms = await gameService.getAvailableRooms();
+      setAvailableRooms(rooms);
+    } catch (error) {
+      console.error('Failed to refresh available rooms:', error);
+    }
+  }, [gameService]);
+
   const value: GameContextType = {
     gameState,
     gameService,
     setGameState,
+    availableRooms,
+    refreshAvailableRooms,
+    isConnected,
     joinRoom,
     startGame,
     playCard,

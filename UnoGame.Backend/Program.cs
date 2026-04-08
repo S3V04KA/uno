@@ -1,6 +1,7 @@
 
 using UnoGame.Backend.Hubs;
 using UnoGame.Backend.Services;
+using StackExchange.Redis;
 
 namespace UnoGame.Backend;
 
@@ -29,6 +30,10 @@ public class Program
             });
         });
 
+        // Add Redis
+        var redisConnectionString = builder.Configuration.GetValue<string>("REDIS_CONNECTION_STRING") ?? "localhost:6379";
+        builder.Services.AddSingleton<IConnectionMultiplexer>(ConnectionMultiplexer.Connect(redisConnectionString));
+
         // Add game services
         builder.Services.AddSingleton<GameService>();
 
@@ -45,11 +50,11 @@ public class Program
             app.MapOpenApi();
         }
 
-        app.UseHttpsRedirection();
+        app.UseRouting();
 
         app.UseAuthorization();
 
-        app.MapHub<UnoHub>("/unoHub");
+        app.MapHub<UnoHub>("/api/unoHub");
 
         var summaries = new[]
         {
@@ -69,6 +74,14 @@ public class Program
             return forecast;
         })
         .WithName("GetWeatherForecast");
+
+        app.MapGet("/api/rooms", (GameService gameService) =>
+        {
+            Console.WriteLine("API /api/rooms called");
+            var rooms = gameService.GetAvailableRooms();
+            Console.WriteLine($"Returning {rooms.Count()} rooms");
+            return rooms;
+        });
 
         app.Run();
     }

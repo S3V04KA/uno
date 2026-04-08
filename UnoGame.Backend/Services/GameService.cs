@@ -1,5 +1,6 @@
 using UnoGame.Backend.Models;
 using System.Text.Json;
+using StackExchange.Redis;
 
 namespace UnoGame.Backend.Services;
 
@@ -7,10 +8,12 @@ public class GameService
 {
     private readonly Dictionary<string, GameRoom> _rooms = new();
     private int _nextCardId = 0;
-    private const string GamesDirectory = "saved_games";
+    private readonly IDatabase _database;
+    private const string GameKeyPrefix = "game:";
 
-    public GameService()
+    public GameService(IConnectionMultiplexer redis)
     {
+        _database = redis.GetDatabase();
         LoadSavedGames();
     }
 
@@ -264,6 +267,11 @@ public class GameService
             return room.Players;
         }
         return Enumerable.Empty<Player>();
+    }
+
+    public IEnumerable<string> GetAvailableRooms()
+    {
+        return _rooms.Where(r => !r.Value.Ready).Select(r => r.Key);
     }
 
     public bool PlayCard(string roomName, string playerName, int cardId, string? chosenColor = null)
@@ -525,38 +533,46 @@ public class GameService
         if (!_rooms.TryGetValue(roomName, out var room) || !room.Ready)
             return;
 
-        Directory.CreateDirectory(GamesDirectory);
-        var filePath = Path.Combine(GamesDirectory, $"{roomName}.json");
-        var json = JsonSerializer.Serialize(room, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(filePath, json);
+        if (room.Winner != null)
+        {
+            // Game finished, remove save
+            _database.KeyDelete($"{GameKeyPrefix}{roomName}");
+        }
+        else
+        {
+            var json = JsonSerializer.Serialize(room, new JsonSerializerOptions { WriteIndented = true });
+            _database.StringSet($"{GameKeyPrefix}{roomName}", json);
+        }
     }
 
     private void LoadSavedGames()
     {
-        if (!Directory.Exists(GamesDirectory))
-            return;
-
-        foreach (var file in Directory.GetFiles(GamesDirectory, "*.json"))
+        var server = _database.Multiplexer.GetServer(_database.Multiplexer.GetEndPoints()[0]);
+        var keys = server.Keys(pattern: $"{GameKeyPrefix}*");
+        foreach (var key in keys)
         {
             try
             {
-                var json = File.ReadAllText(file);
-                var room = JsonSerializer.Deserialize<GameRoom>(json);
-                if (room != null)
+                var json = _database.StringGet(key);
+                if (json.HasValue)
                 {
-                    _rooms[room.RoomName] = room;
-                    // Update next card ID to avoid conflicts
-                    foreach (var card in room.Cards)
+                    var room = JsonSerializer.Deserialize<GameRoom>(json.ToString());
+                    if (room != null)
                     {
-                        if (card.Id >= _nextCardId)
-                            _nextCardId = card.Id + 1;
+                        _rooms[room.RoomName] = room;
+                        // Update next card ID to avoid conflicts
+                        foreach (var card in room.Cards)
+                        {
+                            if (card.Id >= _nextCardId)
+                                _nextCardId = card.Id + 1;
+                        }
                     }
                 }
             }
             catch (Exception ex)
             {
                 // Log error but continue
-                Console.WriteLine($"Error loading saved game {file}: {ex.Message}");
+                Console.WriteLine($"Error loading saved game {key}: {ex.Message}");
             }
         }
     }
@@ -571,6 +587,14 @@ public class GameService
                 player.Disconnected = true;
                 player.LastActivity = DateTime.UtcNow;
                 SaveGameState(roomName);
+
+                // If all players are disconnected, remove the room
+                if (room.Players.All(p => p.Disconnected))
+                {
+                    _rooms.Remove(roomName);
+                    // Remove from Redis if saved
+                    _database.KeyDelete($"{GameKeyPrefix}{roomName}");
+                }
             }
         }
     }

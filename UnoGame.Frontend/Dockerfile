@@ -25,8 +25,11 @@ server {
     }
 
     location /api/ {
-        proxy_pass http://backend:80/;
+        proxy_pass http://uno-backend:80;
         proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_intercept_errors off;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host $host;

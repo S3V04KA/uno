@@ -15,6 +15,7 @@ public class UnoHub : Hub
 
     public async Task JoinRoom(string roomName, string playerName)
     {
+        Console.WriteLine($"JoinRoom called: {roomName}, {playerName}");
         await Groups.AddToGroupAsync(Context.ConnectionId, roomName);
 
         var player = _gameService.JoinRoom(roomName, playerName, Context.ConnectionId);
